@@ -16,7 +16,10 @@ begin
 end $$;
 
 grant usage on schema public to powerbi_reader;
-grant select on public.v_kendaraan,
+grant execute on function public.jarak_m(double precision, double precision, double precision, double precision)
+  to powerbi_reader;
+grant select on public.v_acc_interval,   -- view bantu yang dibaca v_pemberhentian
+                public.v_kendaraan,
                 public.v_status_terkini,
                 public.v_pemberhentian,
                 public.v_perjalanan,
