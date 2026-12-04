@@ -77,6 +77,33 @@ def plat_bersih(teks):
     return re.sub(r"\s+", " ", t.split(" - ")[0]).strip()
 
 
+def rapikan(teks):
+    """'MITSUBISHI L300' -> 'Mitsubishi L300', 'pickup' -> 'Pickup'; 'Fuso 220 PS' tetap."""
+    kata = []
+    for w in str(teks or "").split():
+        if not any(c.isdigit() for c in w) and len(w) > 2 and (w.isupper() or w.islower()):
+            w = w.capitalize()
+        kata.append(w)
+    return " ".join(kata) or None
+
+
+def gabung_merek(vb):
+    """Merek + model, mis. 'Mitsubishi' + 'L300' -> 'Mitsubishi L300'.
+
+    GoLacak kadang sudah menggabungkan keduanya di carBrand ('Mitsubishi Fuso 220 PS').
+    """
+    merek = str(vb.get("carBrand") or "").strip()
+    model = str(vb.get("carModel") or vb.get("carType") or vb.get("model") or "").strip()
+    if model and model.lower() not in merek.lower():
+        merek = f"{merek} {model}".strip()
+    return rapikan(merek)
+
+
+def info_kendaraan_kosong(d):
+    vb = (d or {}).get("vehicleBean") or {}
+    return not any(str(vb.get(k) or "").strip() for k in ("carBrand", "carSeries", "carModel", "carType"))
+
+
 def susun_perangkat(akun_perangkat, detail):
     """Gabungkan daftar perangkat per akun dengan detail batch.
 
@@ -110,8 +137,8 @@ def susun_perangkat(akun_perangkat, detail):
             "akun": nama_akun,
             "account_id": account_id,
             "tipe_alat": row.get("deviceType") or br.get("deviceType"),
-            "merek": (vb.get("carBrand") or "").strip() or None,
-            "jenis_kendaraan": (vb.get("carSeries") or "").strip() or None,
+            "merek": gabung_merek(vb),
+            "jenis_kendaraan": rapikan(vb.get("carSeries")),
             "aktif": not dilepas,
             "_gps": ke_int(ds.get("gpsTime")) or 0,
         })
@@ -230,6 +257,26 @@ def menit_luar_jam(mulai, selesai, jam_mulai, jam_selesai, hari_kerja):
             total += (b - a) - dalam
         hari += timedelta(days=1)
     return int(round(total / 60))
+
+
+def interval_jalan(mulai, selesai, stops):
+    """Bagian [mulai, selesai] saat kendaraan TIDAK sedang berhenti (unix)."""
+    hasil, kursor = [], mulai
+    for s in sorted(stops, key=lambda s: s["mulai"]):
+        if s["selesai"] <= kursor or s["mulai"] >= selesai:
+            continue
+        if s["mulai"] > kursor:
+            hasil.append((kursor, s["mulai"]))
+        kursor = max(kursor, s["selesai"])
+    if kursor < selesai:
+        hasil.append((kursor, selesai))
+    return hasil
+
+
+def menit_jalan_luar_jam(mulai, selesai, stops, jam_mulai, jam_selesai, hari_kerja):
+    """Menit BERJALAN (bukan parkir) di luar jam operasional selama perjalanan."""
+    return sum(menit_luar_jam(a, b, jam_mulai, jam_selesai, hari_kerja)
+               for a, b in interval_jalan(mulai, selesai, stops))
 
 
 # ----------------------------------------------------------------------

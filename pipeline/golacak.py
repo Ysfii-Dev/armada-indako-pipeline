@@ -14,6 +14,7 @@ ALLOWLIST = {
     ("GET", "/api/account/tree"),
     ("GET", "/api/device"),
     ("POST", "/api/device/detail/page"),   # kueri batch, tidak mengubah data
+    ("GET", "/api/device/detail"),
     ("GET", "/api/vehicle/stay/v2"),
     ("GET", "/api/device/alarm"),
     ("GET", "/api/device/miles"),
@@ -102,6 +103,11 @@ class GoLacak:
             isi = data.get("data") or {}
             hasil.extend(isi.get("deviceDetails") or [])
         return hasil
+
+    def detail_satu(self, imei):
+        """GET /api/device/detail untuk satu IMEI (cadangan bila batch tidak lengkap)."""
+        data = self._panggil("GET", "/api/device/detail", params={"imei": imei})
+        return data.get("data") or {}
 
     def pemberhentian(self, imei, mulai, selesai):
         data = self._panggil("GET", "/api/vehicle/stay/v2", params={

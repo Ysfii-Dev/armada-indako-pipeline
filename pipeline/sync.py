@@ -51,6 +51,31 @@ def sinkron_perangkat(api, cur):
             akun_perangkat.append((account_id, nama, row))
     imeis = sorted({str(r.get("imei")) for _, _, r in akun_perangkat if r.get("imei")})
     detail = api.detail_perangkat(imeis) if imeis else []
+
+    # Endpoint batch kadang tidak mengirim info kendaraan (merek/seri) untuk
+    # perangkat di akun anak. Lengkapi satu per satu lewat endpoint detail tunggal.
+    per_imei = {}
+    for d in detail:
+        k = str(((d.get("deviceBrief") or {}).get("imei")) or ((d.get("deviceStatus") or {}).get("imei")) or "")
+        if k:
+            per_imei[k] = d
+    kurang = [i for i in imeis if i not in per_imei or olah.info_kendaraan_kosong(per_imei[i])]
+    dilengkapi = 0
+    for imei in kurang:
+        try:
+            d = api.detail_satu(imei)
+        except GoLacakError:
+            continue
+        if d and (imei not in per_imei or not olah.info_kendaraan_kosong(d)):
+            d.setdefault("deviceBrief", {}).setdefault("imei", imei)
+            per_imei[imei] = d
+            if not olah.info_kendaraan_kosong(d):
+                dilengkapi += 1
+    detail = list(per_imei.values())
+    kosong = sum(1 for i in imeis if i not in per_imei or olah.info_kendaraan_kosong(per_imei[i]))
+    log(f"detail perangkat: batch {len(imeis) - len(kurang)} lengkap, {dilengkapi} dilengkapi "
+        f"satu per satu, {kosong} tetap tanpa info kendaraan")
+
     perangkat, status = olah.susun_perangkat(akun_perangkat, detail)
 
     for p in perangkat:
@@ -199,8 +224,8 @@ def sinkron_perjalanan(api, conn, imeis, mulai_window, sekarang):
                 "gudang": t["gudang"],
                 "km": km,
                 "menit_jalan": menit,
-                "menit_luar_jam": olah.menit_luar_jam(t["berangkat"], akhir,
-                                                      jam_mulai, jam_selesai, hari_kerja),
+                "menit_luar_jam": olah.menit_jalan_luar_jam(t["berangkat"], akhir, stops,
+                                                            jam_mulai, jam_selesai, hari_kerja),
             })
         with conn.cursor() as cur:
             cur.execute("delete from public.perjalanan where imei = %s and berangkat >= to_timestamp(%s)",
@@ -228,9 +253,13 @@ def isi_alamat(conn):
                   from public.pemberhentian where alamat is not null) q
             where p.alamat is null and round(p.lat::numeric, 4) = q.la and round(p.lng::numeric, 4) = q.ln""")
         cur.execute("""
-            select imei, extract(epoch from mulai)::float8, lat, lng from public.pemberhentian
-            where alamat is null and selesai - mulai >= interval '10 minutes'
-            order by mulai desc limit %s""", [MAKS_GEOCODE])
+            select p.imei, extract(epoch from p.mulai)::float8, p.lat, p.lng
+            from public.pemberhentian p
+            where p.alamat is null and p.selesai - p.mulai >= interval '10 minutes'
+              and not exists (   -- lokasi terdaftar (gudang, dealer) tidak perlu dicari alamatnya
+                select 1 from public.master_lokasi ml
+                where ml.aktif and public.jarak_m(p.lat, p.lng, ml.lat, ml.lng) <= ml.radius_m)
+            order by p.mulai desc limit %s""", [MAKS_GEOCODE])
         antre = cur.fetchall()
     n = 0
     for imei, mulai, lat, lng in antre:
