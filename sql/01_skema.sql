@@ -129,8 +129,10 @@ create table if not exists public.pengaturan (
   jam_mulai           time not null default '08:00',
   jam_selesai         time not null default '17:00',
   hari_kerja          int[] not null default '{1,2,3,4,5}', -- ISO: 1 = Senin ... 7 = Minggu
-  offline_menit       int  not null default 120              -- tanpa sinyal selama ini = offline
+  offline_menit       int  not null default 120,             -- tanpa sinyal selama ini = offline
+  min_km_perjalanan   numeric not null default 1.0           -- perjalanan selesai < ini km diabaikan (geser parkir)
 );
+alter table public.pengaturan add column if not exists min_km_perjalanan numeric not null default 1.0;
 insert into public.pengaturan (id) values (1) on conflict (id) do nothing;
 
 -- Terjemahan kode alarm. Kode yang belum ada di sini tetap muncul di v_alarm
@@ -263,7 +265,9 @@ select t.imei,
        t.menit_luar_jam,
        t.menit_luar_jam > 0                              as ada_luar_jam
 from public.perjalanan t
-join public.perangkat k on k.imei = t.imei and k.aktif;
+join public.perangkat k on k.imei = t.imei and k.aktif
+cross join (select min_km_perjalanan from public.pengaturan where id = 1) cfg
+where t.kembali is null or t.km is null or t.km >= cfg.min_km_perjalanan;
 
 create or replace view public.v_jarak_harian with (security_invoker = on) as
 select j.imei,
