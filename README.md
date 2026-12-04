@@ -22,6 +22,7 @@ pipeline/sync.py      alur sinkronisasi (dijalankan workflow)
 pipeline/db.py        akses Postgres
 sql/01_skema.sql      tabel + view untuk Power BI (jalankan sekali)
 sql/02_role_powerbi.sql   user database khusus Power BI, hanya baca
+sql/03_perbaikan_20261204.sql   perbaikan untuk database yang sudah dipasang sebelum 04/12
 master_lokasi/template_master_lokasi.csv   contoh isi (baris gudang saja)
 .github/workflows/sync.yml
 ```
@@ -37,6 +38,8 @@ master_lokasi/template_master_lokasi.csv   contoh isi (baris gudang saja)
 - **Perjalanan** = dari akhir pemberhentian di gudang sampai awal pemberhentian
   berikutnya di gudang, jam berapa pun. Jaraknya diambil dari `/api/device/miles`
   untuk rentang perjalanan itu.
+- **Menit di luar jam operasional** hanya menghitung waktu kendaraan berjalan,
+  bukan waktu parkir (truk yang menginap di luar gudang tidak dihitung semalaman).
 - **Mesin hidup saat berhenti** dihitung dari alarm `ACCON`/`ACCOFF`.
 - **Kategori lokasi** (dealer, titik bongkar, tak dikenal) dicocokkan ke
   `master_lokasi` di dalam view saat dibaca. Jadi begitu dealer baru
@@ -130,7 +133,9 @@ dalam WIB.
 Supabase → Table Editor:
 
 - `pengaturan`: durasi minimal pemberhentian, jam operasional, hari kerja,
-  batas menit tanpa sinyal = offline.
+  batas menit tanpa sinyal = offline, dan jarak minimal perjalanan
+  (`min_km_perjalanan`, default 1 km; perjalanan lebih pendek dianggap geser
+  parkir dan tidak tampil di `v_perjalanan`).
 - `kode_alarm`: nama dan tingkat penting tiap kode alarm. Kode baru yang belum
   terdaftar otomatis tampil dengan nama = kodenya dan dianggap penting.
 - `master_lokasi`: gudang, dealer, titik bongkar.
